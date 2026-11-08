@@ -1,0 +1,30 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 20, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "nucleo_f767zi",
+      "displayName": "Nucleo-F767ZI (Zephyr)",
+      "description": "Workspace layout: <ws>/zephyr, <ws>/modules, <ws>/.venv, <ws>/stm32_moxa/app",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../../build-clion",
+      "environment": {
+        "ZEPHYR_BASE": "${sourceDir}/../../zephyr",
+        "ZEPHYR_SDK_INSTALL_DIR": "$penv{HOME}/zephyr-sdk-1.0.1",
+        "VIRTUAL_ENV": "${sourceDir}/../../.venv",
+        "PATH": "${sourceDir}/../../.venv/bin:$penv{PATH}"
+      },
+      "cacheVariables": {
+        "BOARD": "nucleo_f767zi",
+        "Python3_EXECUTABLE": "${sourceDir}/../../.venv/bin/python",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "nucleo_f767zi",
+      "configurePreset": "nucleo_f767zi"
+    }
+  ]
+}

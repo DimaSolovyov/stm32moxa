@@ -1,0 +1,21 @@
+# West-манифест: репозиторий stm32_moxa сам является манифестом.
+# Рабочая область:  west init -m <url или путь к этому репозиторию> moxa-ws
+#                   (или локально: west init -l stm32_moxa)
+manifest:
+  self:
+    path: stm32_moxa
+
+  remotes:
+    - name: zephyrproject-rtos
+      url-base: https://github.com/zephyrproject-rtos
+
+  projects:
+    - name: zephyr
+      remote: zephyrproject-rtos
+      revision: v4.5.0
+      import:
+        # Тянем только то, что нужно для STM32F7, чтобы не качать гигабайты HAL.
+        name-allowlist:
+          - cmsis
+          - cmsis_6
+          - hal_stm32

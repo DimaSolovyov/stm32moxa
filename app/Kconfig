@@ -1,0 +1,34 @@
+# Настройки приложения stm32_moxa
+
+mainmenu "stm32_moxa: Ethernet <-> UART server"
+
+menu "stm32_moxa"
+
+config MOXA_RING_SIZE
+	int "Ring buffer size per direction and port, bytes"
+	default 4096
+	help
+	  Size of the RX (UART -> network) and TX (network -> UART)
+	  ring buffers of every port.
+
+config MOXA_DMA_CHUNK
+	int "DMA buffer size, bytes"
+	default 256
+	help
+	  Size of one DMA buffer. RX uses two of them (double buffering),
+	  TX uses one. Buffers live in non-cacheable memory.
+
+config MOXA_RX_TIMEOUT_US
+	int "DMA RX idle timeout, us"
+	default 1000
+	help
+	  After this much silence on the line the DMA backend hands the
+	  received bytes to the ring buffer even if the DMA buffer is not full.
+
+config MOXA_DEFAULT_BAUD
+	int "Default baud rate for all ports"
+	default 115200
+
+endmenu
+
+source "Kconfig.zephyr"

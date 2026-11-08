@@ -1,0 +1,115 @@
+/*
+ * stm32_moxa: 7 портов UART (только TX/RX) + USART3 как консоль.
+ * Карта пинов и DMA: см. архитектурный документ, раздел «Карта пинов».
+ *
+ * DMA (STM32F7, RM0410, таблицы запросов DMA1/DMA2):
+ *   DMA1: S0 UART5_RX, S1 UART7_TX, S2 UART4_RX, S3 UART7_RX,
+ *         S4 UART4_TX, S5 USART2_RX, S6 USART2_TX, S7 UART5_TX  (все 8 заняты)
+ *   DMA2: S1 USART6_RX(ch5), S5 USART1_RX(ch4), S6 USART6_TX(ch5), S7 USART1_TX(ch4)
+ *   UART8 свободных потоков не получает -> работает на прерываниях.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/dma/stm32_dma.h>
+
+/ {
+	serial_ports {
+		compatible = "moxa,serial-ports";
+
+		port1 { uart = <&usart2>; };
+		port2 { uart = <&usart6>; };
+		port3 { uart = <&uart7>; };
+		port4 { uart = <&uart5>; };
+		port5 { uart = <&uart8>; };
+		port6 { uart = <&usart1>; };
+		port7 { uart = <&uart4>; };
+	};
+};
+
+&dma1 {
+	status = "okay";
+};
+
+&dma2 {
+	status = "okay";
+};
+
+/* PA7 конфликтует с Ethernet RMII, SPI1 не используем */
+&spi1 {
+	status = "disabled";
+};
+
+/* Порт 1: USART2, PD5/PD6 (RTS/CTS платы отключены) */
+&usart2 {
+	pinctrl-0 = <&usart2_tx_pd5 &usart2_rx_pd6>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	dmas = <&dma1 6 4 STM32_DMA_PERIPH_TX STM32_DMA_FIFO_FULL>,
+	       <&dma1 5 4 STM32_DMA_PERIPH_RX STM32_DMA_FIFO_FULL>;
+	dma-names = "tx", "rx";
+	status = "okay";
+};
+
+/* Порт 2: USART6, PG14/PG9 */
+&usart6 {
+	pinctrl-0 = <&usart6_tx_pg14 &usart6_rx_pg9>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	dmas = <&dma2 6 5 STM32_DMA_PERIPH_TX STM32_DMA_FIFO_FULL>,
+	       <&dma2 1 5 STM32_DMA_PERIPH_RX STM32_DMA_FIFO_FULL>;
+	dma-names = "tx", "rx";
+	status = "okay";
+};
+
+/* Порт 3: UART7, PE8/PE7 */
+&uart7 {
+	pinctrl-0 = <&uart7_tx_pe8 &uart7_rx_pe7>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	dmas = <&dma1 1 5 STM32_DMA_PERIPH_TX STM32_DMA_FIFO_FULL>,
+	       <&dma1 3 5 STM32_DMA_PERIPH_RX STM32_DMA_FIFO_FULL>;
+	dma-names = "tx", "rx";
+	status = "okay";
+};
+
+/* Порт 4: UART5, PC12/PD2 */
+&uart5 {
+	pinctrl-0 = <&uart5_tx_pc12 &uart5_rx_pd2>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	dmas = <&dma1 7 4 STM32_DMA_PERIPH_TX STM32_DMA_FIFO_FULL>,
+	       <&dma1 0 4 STM32_DMA_PERIPH_RX STM32_DMA_FIFO_FULL>;
+	dma-names = "tx", "rx";
+	status = "okay";
+};
+
+/* Порт 5: UART8, PE1/PE0, без DMA (прерывания) */
+&uart8 {
+	pinctrl-0 = <&uart8_tx_pe1 &uart8_rx_pe0>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	status = "okay";
+};
+
+/* Порт 6: USART1, PB6/PB15 */
+&usart1 {
+	pinctrl-0 = <&usart1_tx_pb6 &usart1_rx_pb15>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	dmas = <&dma2 7 4 STM32_DMA_PERIPH_TX STM32_DMA_FIFO_FULL>,
+	       <&dma2 5 4 STM32_DMA_PERIPH_RX STM32_DMA_FIFO_FULL>;
+	dma-names = "tx", "rx";
+	status = "okay";
+};
+
+/* Порт 7: UART4, PC10/PC11 */
+&uart4 {
+	pinctrl-0 = <&uart4_tx_pc10 &uart4_rx_pc11>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	dmas = <&dma1 4 4 STM32_DMA_PERIPH_TX STM32_DMA_FIFO_FULL>,
+	       <&dma1 2 4 STM32_DMA_PERIPH_RX STM32_DMA_FIFO_FULL>;
+	dma-names = "tx", "rx";
+	status = "okay";
+};

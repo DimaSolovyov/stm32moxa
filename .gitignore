@@ -1,0 +1,13 @@
+# CLion / JetBrains
+.idea/
+cmake-build-*/
+
+# Сборка
+build/
+build-*/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/

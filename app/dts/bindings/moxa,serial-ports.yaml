@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+description: |
+  List of serial ports exported over the network by stm32_moxa.
+  Each child node is one logical port (port1, port2, ...). The order of
+  children defines the port numbers shown in the shell and the default
+  TCP ports (4001 + index).
+
+compatible: "moxa,serial-ports"
+
+child-binding:
+  description: One logical serial port.
+  properties:
+    uart:
+      type: phandle
+      required: true
+      description: UART/USART controller used by this port.

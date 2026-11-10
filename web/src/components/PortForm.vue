@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { board, savePort, kickClient, resetStats } from '../composables/useBoard.js'
+import { fmtLine } from '../format.js'
 
 const props = defineProps({ n: { type: Number, required: true } })
 const BAUDS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]
@@ -56,6 +57,9 @@ const clientText = computed(() => {
         <label class="flex flex-col gap-1 text-xs opacity-80">Стоп-биты
           <select v-model="f.stop" class="select select-sm w-full"><option>1</option><option>1.5</option><option>2</option></select>
         </label>
+      </div>
+      <div v-if="port.active" class="alert alert-warning text-xs py-1.5">
+        Сейчас работает: {{ port.active.baud }} {{ fmtLine(port.active) }} — параметры изменены RFC2217-клиентом
       </div>
       <div class="flex flex-col gap-1 text-xs opacity-80">Клиент
         <div class="join w-full">

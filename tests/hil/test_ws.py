@@ -142,19 +142,35 @@ def test_ws_mon_send(host, sid):
 
 def test_ws_mon_tx_from_tcp(host, sid):
     """Raw-клиент на 4001 шлёт байты: мост пишет их в UART, TX-отвод
-    отдаёт кадр с теми же данными."""
+    отдаёт кадр с теми же данными.
+
+    Ищем кадр именно dir=TX с нужными данными, а не «первый бинарный»:
+    при перемычке loopback RX-эхо тех же байтов приходит следом, а сразу
+    после ребута подписка на монитор может обработаться с опозданием —
+    тогда первый кадр, который успел поймать отвод, оказывается RX."""
     w = _connect(host, sid)
     tcp = socket.create_connection((host, tcp_port(1)), timeout=5)
     try:
         w.settimeout(2.0)
         w.send(json.dumps({"t": "mon", "n": 1}))
-        time.sleep(0.3)
+        time.sleep(0.3)  # серверу время подписаться
         payload = b"tcp-tx-probe"
-        frame = _mon_frame(w, lambda: tcp.sendall(payload))
-        assert frame is not None, "кадра монитора от TCP-клиента нет за 12 с"
-        assert frame[0] == 1
-        assert frame[1] == 1
-        assert frame[6:] == payload
+        frame = None
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline and frame is None:
+            tcp.sendall(payload)
+            end = time.monotonic() + 3
+            while time.monotonic() < end:
+                try:
+                    d = w.recv()
+                except websocket.WebSocketTimeoutException:
+                    continue
+                if (isinstance(d, (bytes, bytearray)) and d[1] == 1
+                        and d[6:] == payload):
+                    frame = d
+                    break
+        assert frame is not None, "TX-кадра с данными нет за 12 с"
+        assert frame[0] == 1  # порт 1
     finally:
         tcp.close()
         w.close()

@@ -19,6 +19,7 @@
 #include <zephyr/net/socket.h>
 
 #include "bridge.h"
+#include "config.h"
 #include "mon.h"
 #include "rfc2217.h"
 #include "uart_port.h"
@@ -162,7 +163,6 @@ static void client_close(struct bridge_port *bp, const char *why)
 	if (bp->client_fd < 0) {
 		return;
 	}
-
 	LOG_INF("port %d: %s %s", bp->idx + 1, bp->peer, why);
 	zsock_close(bp->client_fd);
 	bp->client_fd = -1;
@@ -170,6 +170,18 @@ static void client_close(struct bridge_port *bp, const char *why)
 	bp->in_len = 0;
 	bp->in_off = 0;
 	bp->suspended = false;
+	if (bp->mode == MODE_RFC2217 && uart_port_is_open(bp->idx)) {
+		struct config_port saved;
+		struct line_cfg cur;
+		int err = config_port_load(bp->idx + 1, &saved);
+
+		uart_port_get_cfg(bp->idx, &cur);
+		/* 0 — запись во flash, -ENOENT — заводские значения */
+		if ((err == 0 || err == -ENOENT) && line_cfg_diff(&saved.cfg, &cur)) {
+			(void)uart_port_configure(bp->idx, &saved.cfg);
+		}
+	}
+
 	k_mutex_lock(&peer_lock, K_FOREVER);
 	bp->peer[0] = '\0';
 	bp->peer_ip[0] = bp->peer_ip[1] = bp->peer_ip[2] = bp->peer_ip[3] = 0;

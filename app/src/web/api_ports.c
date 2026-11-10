@@ -30,15 +30,22 @@ LOG_MODULE_REGISTER(web_api_ports, LOG_LEVEL_INF);
 
 static size_t port_json(char *buf, size_t size, int idx)
 {
-	struct line_cfg cfg;
+	struct config_port saved;
+	struct line_cfg live;
 	struct port_stats st;
 	uint8_t cipa[4] = { 0 };
 	uint16_t cport = 0;
 	enum bridge_client_mode cmode = BRIDGE_CLIENT_NONE;
 	static const char *const stop_str[] = { "1", "1.5", "2" };
 	char cbuf[64];
+	size_t len;
 
-	uart_port_get_cfg(idx, &cfg);
+	/* cfg — сохранённое во flash (при записи -ENOENT заводское);
+	 * active — то, что реально стоит на UART, отдаём только когда
+	 * RFC2217-клиент его изменил.
+	 */
+	(void)config_port_load(idx + 1, &saved);
+	uart_port_get_cfg(idx, &live);
 	uart_port_stats(idx, &st, false);
 
 	if (bridge_client_info(idx, cipa, &cport, &cmode) == 0) {
@@ -50,28 +57,40 @@ static size_t port_json(char *buf, size_t size, int idx)
 		snprintf(cbuf, sizeof(cbuf), "null");
 	}
 
-	return snprintf(buf, size,
+	len = snprintf(buf, size,
 			"{\"n\":%d,\"uart\":\"%s\",\"dma\":%s,"
 			"\"cfg\":{\"baud\":%u,\"bits\":%u,\"parity\":\"%c\","
-			"\"stop\":\"%s\"},"
-			"\"raw_port\":%u,\"rfc_port\":%u,\"client\":%s,"
+			"\"stop\":\"%s\"}",
+			idx + 1, uart_port_name(idx),
+			uart_port_is_dma(idx) ? "true" : "false",
+			saved.cfg.baud, saved.cfg.data_bits,
+			"NOE"[saved.cfg.parity], stop_str[saved.cfg.stop_bits]);
+
+	if (line_cfg_diff(&saved.cfg, &live)) {
+		len += snprintf(buf + len, size - len,
+				",\"active\":{\"baud\":%u,\"bits\":%u,"
+				"\"parity\":\"%c\",\"stop\":\"%s\"}",
+				live.baud, live.data_bits,
+				"NOE"[live.parity], stop_str[live.stop_bits]);
+	}
+
+	len += snprintf(buf + len, size - len,
+			",\"raw_port\":%u,\"rfc_port\":%u,\"client\":%s,"
 			"\"stats\":{\"rx\":%u,\"tx\":%u,\"rx_dropped\":%u,"
 			"\"overrun\":%u,\"parity\":%u,\"framing\":%u,"
 			"\"breaks\":%u}}",
-			idx + 1, uart_port_name(idx),
-			uart_port_is_dma(idx) ? "true" : "false",
-			cfg.baud, cfg.data_bits,
-			"NOE"[cfg.parity], stop_str[cfg.stop_bits],
 			bridge_tcp_port(idx), bridge_rfc2217_port(idx), cbuf,
 			st.rx_bytes, st.tx_bytes, st.rx_dropped, st.overrun,
 			st.parity_err, st.framing_err, st.breaks);
+
+	return len;
 }
 
 /* ------------------------------------------------------------------ */
 /* GET /api/ports                                                      */
 /* ------------------------------------------------------------------ */
 
-#define PORTS_BUF_SIZE 2400
+#define PORTS_BUF_SIZE 2800 /* 7 портов + запас на "active" (7 × ~60 B) */
 
 static int ports_list_cb(struct http_client_ctx *client,
 			 enum http_transaction_status status,

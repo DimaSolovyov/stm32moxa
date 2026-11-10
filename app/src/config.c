@@ -213,6 +213,15 @@ int config_apply_port(int n, const struct config_port *p)
 	idx = n - 1;
 	bridge_pause(idx, true);
 	bridge_client_kick(idx);
+	/* Поток порта закрывает клиента в своём цикле (до ~POLL_IDLE_MS),
+	 * при RFC2217 ещё и восстанавливает сохранённую настройку; ждём,
+	 * чтобы реконфигурация UART не пересекалась с client_close.
+	 * Таймаут 200 мс: в худшем случае поведение как до этой правки.
+	 */
+	for (int i = 0; i < 100 &&
+		     bridge_client_info(idx, NULL, NULL, NULL) == 0; i++) {
+		k_sleep(K_MSEC(2));
+	}
 	err = uart_port_configure(idx, &p->cfg);
 	bridge_pause(idx, false);
 	if (err != 0) {

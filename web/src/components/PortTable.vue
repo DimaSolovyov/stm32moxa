@@ -27,7 +27,11 @@ const sel = defineModel({ type: Number })
               <td>{{ p.uart.toUpperCase() }}
                 <span class="badge badge-xs badge-outline" :class="p.dma ? 'badge-success' : 'badge-warning'">{{ p.dma ? 'DMA' : 'IRQ' }}</span>
               </td>
-              <td class="font-mono">{{ p.cfg.baud }} {{ fmtLine(p.cfg) }}</td>
+              <td class="font-mono">
+                <span v-if="p.active" class="tooltip tooltip-left mr-1" :data-tip="`Сохранено: ${p.cfg.baud} ${fmtLine(p.cfg)}`">
+                  <span class="badge badge-xs badge-warning">≠</span>
+                </span>{{ (p.active ?? p.cfg).baud }} {{ fmtLine(p.active ?? p.cfg) }}
+              </td>
               <td class="font-mono">{{ p.raw_port }} / {{ p.rfc_port }}</td>
               <td>
                 <template v-if="p.client">

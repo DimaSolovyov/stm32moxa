@@ -107,6 +107,17 @@ void uart_port_stats(int idx, struct port_stats *out, bool reset);
 int line_cfg_parse_format(const char *s, struct line_cfg *cfg);
 void line_cfg_format(const struct line_cfg *cfg, char *buf, size_t n);
 
+/*
+ * Различаются ли параметры, которые может менять RFC2217-клиент
+ * (baud/bits/parity/stop). flow на лету не меняется, в сравнение
+ * не входит.
+ */
+static inline bool line_cfg_diff(const struct line_cfg *a, const struct line_cfg *b)
+{
+	return a->baud != b->baud || a->data_bits != b->data_bits ||
+	       a->parity != b->parity || a->stop_bits != b->stop_bits;
+}
+
 #ifdef __cplusplus
 }
 #endif

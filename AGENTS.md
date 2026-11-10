@@ -18,7 +18,7 @@ Raw TCP 4001–4007, RFC2217 5001–5007, shell на USART3 (ST-LINK VCP).
 
 ## План: веб-интерфейс на Vue
 
-Статус: прошивка W0–W5 готова (2026-11-10, сборка: FLASH 346 320 B / 16.51%, RAM 177 548 B / 45.15%, DTCM 90 624 B / 69.14%). Hardware-проверка почти полная: HIL без loopback (test_config, test_shell, test_web, test_ws, test_telnet) — зелёный, 29 тестов; `kernel thread stacks` в норме (http_server 1416/4096, web_ws 1936/4096). Осталось: loopback-тесты (test_bridge, test_rfc2217, `port test`, baud/format) — ждут перемычку TX-RX на портах 1/2. Фронт `web/` готов (daisyUI). Эталон вида — сам `web/` в `npm run dev:mock`. Старые макеты: на Pico https://claude.ai/artifact/P9tGYA9Y3f1D5T3PcFdMxX, со своим CSS https://claude.ai/artifact/518f9pdXzsAFftR2WS1oj4
+Статус: прошивка W0–W5 готова + live-параметры RFC2217-портов (cfg/active, автосброс к сохранённому) (2026-11-10, сборка: FLASH 346 692 B / 16.53%, RAM 177 548 B / 45.15%, DTCM 91 024 B / 69.45%). Hardware-проверка: HIL без loopback (test_config, test_shell, test_web с `test_rfc_live_baud_and_restore`, test_ws, test_telnet) — зелёный, 30 тестов; `test_ws_mon_tx_from_tcp` переделан, чтобы не зависеть от порядка кадров (loopback-эхо RX + гонка подписки монитора после ребута); `kernel thread stacks` в норме (http_server 1416/4096, web_ws 1936/4096, bridge — проверить после финального прогона, автосброс добавляет контекст в `client_close`, было 632/2048). Осталось: loopback-тесты (test_bridge, test_rfc2217, `port test`, baud/format) — на порту 1 обнаружен TX→RX эхо (2026-11-10, перемычка/петля), прогнать когда будет удобно. Фронт `web/` готов (daisyUI). Эталон вида — сам `web/` в `npm run dev:mock`. Старые макеты: на Pico https://claude.ai/artifact/P9tGYA9Y3f1D5T3PcFdMxX, со своим CSS https://claude.ai/artifact/518f9pdXzsAFftR2WS1oj4
 Архитектура проекта: https://claude.ai/artifact/9JU12aPKoMut4FL6zmqLKf
 
 ### Принятые решения
@@ -35,6 +35,7 @@ Raw TCP 4001–4007, RFC2217 5001–5007, shell на USART3 (ST-LINK VCP).
 - Доступ: логин и пароль, сессия в cookie. Telnet-shell с паролем, всегда включён (2026-11-09: тумблер убран, `/api/services` и ключа `moxa/telnet` нет).
 - Настройки во flash: подсистема `settings`. Перед вебом переносим раздел настроек в конец flash (см. этап W0).
 - Крупные буферы переносим в DTCM.
+- Live-параметры RFC2217 (2026-11-10): `/api/ports` — `cfg` = сохранённое во flash, `active` = фактическое на UART, отдаётся только когда отличается (RFC2217-клиент снёс скорость/формат на лету). При отключении клиента порт сам возвращается к сохранённому: `client_close` (bridge.c) грузит `config_port_load` и при различии делает `uart_port_configure`, **до** очистки состояния клиента (иначе `config_apply_port` может реконфигурировать параллельно; если порт закрыт — пропускаем). `config_apply_port` после кика ждёт ухода клиента (≤200 мс). Shell `port list` — суффикс `[saved: <baud> <fmt>]` в конец строки при live ≠ сохранённому. Веб: кадр WS stats не меняется, пока есть клиент — поллинг `/api/ports` 1 Гц (merge client/cfg/active); в таблице колонка «Формат» показывает live-значение + бейдж «≠» (тултип «Сохранено: …»), в PortForm — подсказка «Сейчас работает: …». HIL: `test_rfc_live_baud_and_restore` — клиентский код SET-BAUDRATE = 1 (CPO_SET_BAUDRATE), эхо сервера несёт код 101 (+100 — только у сервера).
 
 ### Что поправить в макете под реальную прошивку
 
@@ -101,7 +102,7 @@ Raw TCP 4001–4007, RFC2217 5001–5007, shell на USART3 (ST-LINK VCP).
 | POST | `/api/login` | `{user, pass}` → 204, `Set-Cookie: sid=<128 бит>; HttpOnly; SameSite=Strict; Path=/` |
 | POST | `/api/logout` | → 204 |
 | GET | `/api/info` | `{fw, build, mac, ip, uptime_s, link:{up, speed, duplex}, ram:{used, total}, cpu_pct}` |
-| GET | `/api/ports` | `[{n, uart, dma, cfg:{baud, bits, parity, stop}, raw_port, rfc_port, client:{ip, port, mode} \| null, stats:{rx, tx, rx_dropped, overrun, parity, framing, breaks}}]` |
+| GET | `/api/ports` | `[{n, uart, dma, cfg:{baud, bits, parity, stop}, active:{baud, bits, parity, stop}, raw_port, rfc_port, client:{ip, port, mode} \| null, stats:{rx, tx, rx_dropped, overrun, parity, framing, breaks}}]`. `cfg` — сохранённое во flash; `active` — фактическое на UART, есть только когда отличается от `cfg` (RFC2217-клиент поменял скорость/формат на лету; при отключении клиента порт сам возвращается к сохранённому, `active` пропадает) |
 | PUT | `/api/ports/{n}` | `{baud, bits, parity:"N\|E\|O", stop:"1\|1.5\|2"}` → новое состояние порта. Применяет и сохраняет |
 | POST | `/api/ports/{n}/kick` | отключить TCP-клиента |
 | POST | `/api/ports/{n}/reset-stats` | обнулить счётчики |
@@ -192,12 +193,12 @@ stm32_moxa/
 
 | Часть | КБ |
 |---|---|
-| Прошивка после W5 (факт 2026-11-10: мост + telnet/login + веб целиком) | **337** |
+| Прошивка после W5 + live-параметры RFC2217 (факт 2026-11-10: мост + telnet/login + веб целиком) | **339** |
 | HTTP server + http_parser + websocket + json | 35–50 |
 | SHA-256 (PSA/mbedTLS, минимум) | 5–10 |
 | API, сессии, config, telnet | 15–25 |
-| Веб-сборка gzip (факт: 48 975 B ≈ 47.8 КБ — Vue, приложение, Tailwind + daisyUI) | цель ≤75, предел 100 |
-| **Итого** | **337 из 2048 (факт 16.43%, 2026-11-10)** |
+| Веб-сборка gzip (факт: 49 212 B ≈ 48 КБ — Vue, приложение, Tailwind + daisyUI) | цель ≤75, предел 100 |
+| **Итого** | **339 из 2048 (факт 16.53%, 2026-11-10)** |
 
 Вывод: прошивка перейдёт границу 256 КБ (`0x40000`), поэтому перенос раздела настроек (W0.1) идёт до веба.
 

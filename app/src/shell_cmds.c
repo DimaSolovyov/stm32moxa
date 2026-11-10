@@ -30,11 +30,13 @@ static int parse_port(const struct shell *sh, const char *arg)
 
 static void print_port_line(const struct shell *sh, int i)
 {
+	struct config_port saved;
 	struct line_cfg cfg;
 	struct port_stats st;
 	char fmt[8];
 	char tcp[12];
 	char client[32];
+	char note[32] = "";
 
 	uart_port_get_cfg(i, &cfg);
 	uart_port_stats(i, &st, false);
@@ -42,11 +44,27 @@ static void print_port_line(const struct shell *sh, int i)
 	snprintf(tcp, sizeof(tcp), "%u/%u", bridge_tcp_port(i), bridge_rfc2217_port(i));
 	bridge_client_str(i, client, sizeof(client));
 
-	shell_print(sh, "%-4d %-7s %-4s %-5s %8u %-5s %-9s %-25s %10u %10u %8u",
+	/* live ≠ сохранённое (записи нет — заводское): RFC2217-клиент
+	 * поменял параметры
+	 */
+	{
+		int err = config_port_load(i + 1, &saved);
+
+		if ((err == 0 || err == -ENOENT) &&
+		    line_cfg_diff(&cfg, &saved.cfg)) {
+			char sfmt[8];
+
+			line_cfg_format(&saved.cfg, sfmt, sizeof(sfmt));
+			snprintf(note, sizeof(note), " [saved: %u %s]",
+				 saved.cfg.baud, sfmt);
+		}
+	}
+
+	shell_print(sh, "%-4d %-7s %-4s %-5s %8u %-5s %-9s %-25s %10u %10u %8u%s",
 		    i + 1, uart_port_name(i), uart_port_is_dma(i) ? "DMA" : "IRQ",
 		    uart_port_is_open(i) ? "open" : "off",
 		    cfg.baud, fmt, tcp, client,
-		    st.rx_bytes, st.tx_bytes, st.rx_dropped);
+		    st.rx_bytes, st.tx_bytes, st.rx_dropped, note);
 }
 
 static int cmd_port_list(const struct shell *sh, size_t argc, char **argv)

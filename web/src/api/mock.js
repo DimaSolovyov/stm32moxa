@@ -20,6 +20,8 @@ function st() {
         { baud: 115200, bits: 8, parity: 'N', stop: '1' }, { baud: 57600, bits: 8, parity: 'E', stop: '1' },
         { baud: 19200, bits: 7, parity: 'E', stop: '1' }, { baud: 460800, bits: 8, parity: 'N', stop: '1' },
         { baud: 38400, bits: 8, parity: 'N', stop: '2' }][i],
+      // Порт 2: RFC2217-клиент снес скорость на лету (active ≠ cfg)
+      active: i === 1 ? { baud: 4800, bits: 8, parity: 'N', stop: '1' } : null,
       raw_port: 4001 + i, rfc_port: 5001 + i,
       client: [1, 2, 0, 1, 0, 1, 0][i],
       stats: { rx: 0, tx: 0, rx_dropped: 0, overrun: 0, parity: 0, framing: i === 4 ? 3 : 0, breaks: 0 },
@@ -72,8 +74,8 @@ async function route(method, path, body) {
   if ((m = path.match(/^\/api\/ports\/(\d+)(\/.*)?$/))) {
     const p = s.ports[+m[1] - 1]
     if (!p) throw err(404, 'Нет такого порта')
-    if (method === 'PUT') { Object.assign(p.cfg, body); return portOut(p) }
-    if (m[2] === '/kick') { p.client = 0; return null }
+    if (method === 'PUT') { Object.assign(p.cfg, body); p.active = null; return portOut(p) }
+    if (m[2] === '/kick') { p.client = 0; p.active = null; return null }
     if (m[2] === '/reset-stats') { for (const k in p.stats) p.stats[k] = 0; return null }
   }
   if (path === '/api/net') {

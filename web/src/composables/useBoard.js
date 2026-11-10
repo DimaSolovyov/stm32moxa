@@ -36,6 +36,7 @@ const MODES = [null, 'raw', 'rfc']
 // Обработка кадра stats из /ws (экспортируется для тестов)
 export function handleStats(m) {
   board.uptime = m.up
+  let anyClient = false
   m.p.forEach(([rx, tx, cl, errs], i) => {
     const p = board.ports[i]
     if (!p) return
@@ -52,20 +53,29 @@ export function handleStats(m) {
     const mode = MODES[cl]
     if ((p.client?.mode ?? null) !== mode) {
       p.client = mode ? { mode } : null
-      if (mode) refreshClients() // адрес нового клиента есть только в /api/ports
+      if (mode) refreshPorts() // адрес нового клиента есть только в /api/ports
     }
+    if (mode) anyClient = true
   })
+  // RFC2217-клиент может менять скорость/формат: пока есть клиент —
+  // перечитываем порты каждый тик (client/cfg/active)
+  if (anyClient) refreshPorts()
   prev = m.p.map((x) => [x[0], x[1]])
 }
 onStats(handleStats)
 
 let refreshing = false
-async function refreshClients() {
+// Перечитать список портов: адрес клиента, cfg (сохранённое),
+// active (фактическое, если RFC2217-клиент его изменил)
+async function refreshPorts() {
   if (refreshing) return
   refreshing = true
   try {
     const ports = await get('/api/ports')
-    ports.forEach((p, i) => { if (board.ports[i]) board.ports[i].client = p.client })
+    ports.forEach((p, i) => {
+      const cur = board.ports[i]
+      if (cur) Object.assign(cur, { client: p.client, cfg: p.cfg, active: p.active ?? null })
+    })
   } catch { /* следующий stats повторит */ } finally { refreshing = false }
 }
 

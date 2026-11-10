@@ -154,6 +154,11 @@ def test_ports_shape(auth):
         assert p["raw_port"] == 4000 + p["n"]
         assert p["rfc_port"] == 5000 + p["n"]
         assert p["client"] is None or set(p["client"]) == {"ip", "port", "mode"}
+        if "active" in p:
+            assert p["active"]["baud"] > 0
+            assert p["active"]["bits"] in (7, 8)
+            assert p["active"]["parity"] in ("N", "E", "O")
+            assert p["active"]["stop"] in ("1", "1.5", "2")
         assert set(p["stats"]) == {"rx", "tx", "rx_dropped", "overrun",
                                    "parity", "framing", "breaks"}
 
@@ -205,6 +210,72 @@ def test_reset_stats(auth):
     assert r.status_code == 204, _error(r)
     p1 = next(p for p in auth.get("/api/ports").json() if p["n"] == 1)
     assert p1["stats"]["rx"] == 0  # без клиента RX не растёт
+
+
+def _rfc_set_baud(sock, baud):
+    """SET-BAUDRATE (RFC 2217, сек. 4.5.1): IAC SB 44 1 <baud, 4 B BE> IAC SE.
+
+    Коды команд клиента — 0..13; +100 (CPO_SERVER_OFFSET) — только у
+    сервера. Ответ сервера: эхо опции с кодом 101 и применённым значением.
+    """
+    sock.sendall(bytes([0xFF, 0xFA, 44, 1,
+                        (baud >> 24) & 0xFF, (baud >> 16) & 0xFF,
+                        (baud >> 8) & 0xFF, baud & 0xFF,
+                        0xFF, 0xF0]))
+
+
+def _wait_port(auth, n, pred, timeout=2.0, what=""):
+    """Порти /api/ports, пока предикат для порта n не станет истинным."""
+    deadline = time.monotonic() + timeout
+    while True:
+        p = next(x for x in auth.get("/api/ports").json() if x["n"] == n)
+        if pred(p):
+            return p
+        assert time.monotonic() < deadline, f"порт {n}: {what}"
+        time.sleep(0.2)
+
+
+def test_rfc_live_baud_and_restore(host, auth):
+    """RFC2217-клиент меняет скорость на лету: /api/ports отдаёт active
+    (фактическое), cfg (сохранённое) не меняется; после отключения клиента
+    порт сам возвращается к сохранённому (active пропадает)."""
+    p2 = next(p for p in auth.get("/api/ports").json() if p["n"] == 2)
+    if p2["client"] is not None:  # защита от мусора после упавшего прогона
+        auth.post("/api/ports/2/kick")
+        time.sleep(0.3)
+        p2 = next(p for p in auth.get("/api/ports").json() if p["n"] == 2)
+    assert p2["client"] is None and "active" not in p2
+    saved = dict(p2["cfg"])
+
+    NEW_BAUD = 19200
+    # Эхо сервера: IAC SB 44 101 <применённое значение> IAC SE
+    ack = (b"\xff\xfa\x2c\x65"
+           + NEW_BAUD.to_bytes(4, "big")
+           + b"\xff\xf0")
+
+    s = socket.create_connection((host, 5002), timeout=5)
+    try:
+        _rfc_set_baud(s, NEW_BAUD)
+        s.settimeout(2.0)
+        buf = b""
+        while ack not in buf:
+            chunk = s.recv(256)
+            assert chunk, "сервер закрыл соединение без ответа на SET-BAUDRATE"
+            buf += chunk
+        # Фактическая скорость поменялась, сохранённая — нет
+        p2 = _wait_port(auth, 2, lambda p: p.get("active") is not None,
+                        what="active не появилось после SET-BAUDRATE")
+        assert p2["active"]["baud"] == NEW_BAUD
+        assert {k: p2["active"][k] for k in ("bits", "parity", "stop")} == \
+               {k: saved[k] for k in ("bits", "parity", "stop")}
+        assert p2["cfg"] == saved
+    finally:
+        s.close()
+
+    # Клиент отключился: порт сам вернулся к сохранённому (до 2 с)
+    p2 = _wait_port(auth, 2, lambda p: "active" not in p,
+                    what="автосброс к сохранённому не сработал за 2 с")
+    assert p2["cfg"] == saved
 
 
 def test_net_get(auth):

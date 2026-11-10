@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+description: |
+  Factory Ethernet configuration for stm32_moxa: the default address
+  assignment mode (DHCP or static IPv4). Can be overridden at runtime
+  with the shell command `net set ...`; the override is stored in flash
+  (FCB) and takes precedence over this node after reboot.
+
+compatible: "moxa,net-config"
+
+properties:
+  mode:
+    type: int
+    enum: [0, 1]
+    default: 0
+    description:
+      0 = DHCP, 1 = static IPv4 (uses `ip`, optionally `prefix`
+      and `gateway`).
+  ip:
+    type: array
+    min-len: 4
+    max-len: 4
+    required: true
+    description: Static IPv4 address as four octets (a b c d of a.b.c.d).
+  prefix:
+    type: int
+    min: 1
+    max: 32
+    default: 24
+    description: Prefix length for the static address.
+  gateway:
+    type: array
+    min-len: 4
+    max-len: 4
+    description: Default gateway as four octets (optional).

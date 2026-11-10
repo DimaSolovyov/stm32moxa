@@ -93,7 +93,10 @@ size_t uart_port_rx_avail(int idx);
 size_t uart_port_tx_space(int idx);
 bool uart_port_tx_idle(int idx);
 
-/* Break (RFC2217 SET-CONTROL). Пока не реализован: -ENOTSUP (этап 4). */
+/*
+ * Break (RFC2217 SET-CONTROL). on = true шлёт один аппаратный break
+ * длиной в кадр, on = false ничего не делает (длинный break на будущее).
+ */
 int uart_port_set_break(int idx, bool on);
 
 uint8_t uart_port_line_state(int idx); /* читает и сбрасывает LS_* */

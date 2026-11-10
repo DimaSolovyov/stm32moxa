@@ -29,6 +29,17 @@ config MOXA_DEFAULT_BAUD
 	int "Default baud rate for all ports"
 	default 115200
 
+config MOXA_DEFAULT_PASSWORD
+	string "Default console password (RAM only, until `passwd`)"
+	default "admin"
+	help
+	  Used while there is no moxa/auth entry in settings.
+	  Change at runtime: `passwd <old> <new>`.
+
+config MOXA_FW_VERSION
+	string "Firmware version (web header, /api/info)"
+	default "0.4"
+
 endmenu
 
 source "Kconfig.zephyr"

@@ -1,9 +1,11 @@
 /*
  * shell_cmds: команды shell. Этап 1: port list/show/stats/set/test.
- * Изменения пока не сохраняются во flash (config появится на этапе 3).
+ * Изменения портов применяются и сохраняются во flash через config
+ * (W0.3/W0.4).
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -11,6 +13,7 @@
 #include <zephyr/shell/shell.h>
 
 #include "bridge.h"
+#include "config.h"
 #include "uart_port.h"
 
 static int parse_port(const struct shell *sh, const char *arg)
@@ -30,17 +33,19 @@ static void print_port_line(const struct shell *sh, int i)
 	struct line_cfg cfg;
 	struct port_stats st;
 	char fmt[8];
-	char client[24];
+	char tcp[12];
+	char client[32];
 
 	uart_port_get_cfg(i, &cfg);
 	uart_port_stats(i, &st, false);
 	line_cfg_format(&cfg, fmt, sizeof(fmt));
+	snprintf(tcp, sizeof(tcp), "%u/%u", bridge_tcp_port(i), bridge_rfc2217_port(i));
 	bridge_client_str(i, client, sizeof(client));
 
-	shell_print(sh, "%-4d %-7s %-4s %-5s %8u %-5s %-5u %-21s %10u %10u %8u",
+	shell_print(sh, "%-4d %-7s %-4s %-5s %8u %-5s %-9s %-25s %10u %10u %8u",
 		    i + 1, uart_port_name(i), uart_port_is_dma(i) ? "DMA" : "IRQ",
 		    uart_port_is_open(i) ? "open" : "off",
-		    cfg.baud, fmt, bridge_tcp_port(i), client,
+		    cfg.baud, fmt, tcp, client,
 		    st.rx_bytes, st.tx_bytes, st.rx_dropped);
 }
 
@@ -49,7 +54,7 @@ static int cmd_port_list(const struct shell *sh, size_t argc, char **argv)
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 
-	shell_print(sh, "%-4s %-7s %-4s %-5s %8s %-5s %-5s %-21s %10s %10s %8s",
+	shell_print(sh, "%-4s %-7s %-4s %-5s %8s %-5s %-9s %-25s %10s %10s %8s",
 		    "Port", "UART", "Mode", "State", "Baud", "Fmt", "TCP", "Client",
 		    "RX", "TX", "Dropped");
 	for (int i = 0; i < uart_port_count(); i++) {
@@ -123,9 +128,12 @@ static int cmd_port_set(const struct shell *sh, size_t argc, char **argv)
 		return -EINVAL;
 	}
 
-	err = uart_port_configure(i, &cfg);
+	struct config_port cp;
+
+	cp.cfg = cfg;
+	err = config_apply_port(i + 1, &cp);
 	if (err != 0) {
-		shell_error(sh, "configure failed: %d", err);
+		shell_error(sh, "apply failed: %d", err);
 		return err;
 	}
 	print_port_line(sh, i);

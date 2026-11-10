@@ -19,3 +19,7 @@ manifest:
           - cmsis
           - cmsis_6
           - hal_stm32
+          # SHA-256 для хэша пароля (консоль login, позже веб):
+          # PSA crypto поверх mbedTLS 4.x (ядро криптографии — tf-psa-crypto)
+          - mbedtls
+          - tf-psa-crypto

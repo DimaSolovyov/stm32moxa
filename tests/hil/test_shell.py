@@ -10,7 +10,7 @@ IRQ_PORT = 5  # UART8 без DMA
 
 
 def _rows(text):
-    """Строки таблицы port list: [Port, UART, Mode, State, Baud, Fmt, TCP, Client, RX, TX, Dropped]."""
+    """Строки port list: [Port, UART, Mode, State, Baud, Fmt, TCP raw/rfc, Client...]."""
     return [l.split() for l in text.splitlines() if re.match(r"^\d+\s", l)]
 
 
@@ -27,7 +27,7 @@ def test_port_list(console):
         n = int(r[0])
         assert r[2] == ("IRQ" if n == IRQ_PORT else "DMA"), r
         assert r[3] == "open", r
-        assert int(r[6]) == BASE_TCP + n - 1, r
+        assert r[6] == f"{BASE_TCP + n - 1}/{BASE_TCP + 1000 + n - 1}", r
 
 
 def test_port_test_loop(console, port):

@@ -1,0 +1,5 @@
+node_modules/
+dist-mock/
+# dist/index.html коммитится: прошивка собирается без Node
+test-results/
+playwright-report/

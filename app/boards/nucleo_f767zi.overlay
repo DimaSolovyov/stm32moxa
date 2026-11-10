@@ -25,6 +25,46 @@
 		port6 { uart = <&usart1>; };
 		port7 { uart = <&uart4>; };
 	};
+
+	/*
+	 * Ethernet, заводские настройки (devicetree). Приоритет при старте:
+	 * 1) пользовательская настройка из flash (команда net set, FCB);
+	 * 2) этот узел;
+	 * 3) DHCP (если mode = 0).
+	 */
+	net_config {
+		compatible = "moxa,net-config";
+		mode = <1>;
+		ip = <192 168 31 200>;
+		prefix = <24>;
+		gateway = <192 168 31 1>;
+	};
+
+	chosen {
+		zephyr,settings-partition = &moxa_settings_partition;
+	};
+};
+
+/*
+ * Раздел под настройки (FCB): хранит user-настройки (сеть, порты, пароль).
+ * Движок flash STM32F7 (single bank) видит сектора 4x32K + 128K + 7x256K.
+ * FCB требует минимум 2 сектора (1 активный + 1 scratch), поэтому берём
+ * два последних 256K-сектора: 0x180000-0x200000.
+ * До веба раздел лежал в 0x50000-0xD0000, но с веб-интерфейсом образ
+ * переходит границу 256K (0x40000), и стирание сектора 0x50000 задевало
+ * бы код — перенесли настройки в конец flash (W0.1). Старые записи на
+ * прежнем месте не читаются: при первом старте после переноса действуют
+ * заводские настройки. storage_partition из dts платы (0x10000) не
+ * трогаем — он перекрывает наш код.
+ */
+&flash0 {
+	partitions {
+		moxa_settings_partition: partition@180000 {
+			compatible = "zephyr,mapped-partition";
+			label = "moxa-settings";
+			reg = <0x180000 0x80000>;
+		};
+	};
 };
 
 &dma1 {

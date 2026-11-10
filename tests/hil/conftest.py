@@ -92,6 +92,29 @@ class Console:
         out = out[:out.find(PROMPT)]
         return out.decode(errors="replace").replace("\r", "").strip("\n")
 
+    def send(self, line, timeout=3.0, quiet=0.4):
+        """Отправить строку и вернуть сырой ответ (без анализа эха).
+
+        В отличие от run() не ищет эхо команды в выводе: работает в
+        obscure-режиме (ввод эхо-ится звёздочками) и когда промпт
+        меняется (logout). Ответ считается полным после `quiet` секунд
+        без новых данных.
+        """
+        self.ser.reset_input_buffer()
+        self.ser.write(line.encode() + b"\r\n")
+        buf = b""
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            chunk = self.ser.read(self.ser.in_waiting or 1)
+            if chunk:
+                buf += chunk
+                last = time.monotonic()
+            elif last is not None and time.monotonic() - last > quiet:
+                break
+            time.sleep(0.01)
+        return ANSI_RE.sub(b"", buf).decode(errors="replace")
+
 
 @pytest.fixture(scope="session")
 def console(pytestconfig):
@@ -104,11 +127,18 @@ def console(pytestconfig):
     except serial.SerialException as e:
         pytest.skip(f"консоль {dev} не открывается: {e}")
     con = Console(ser)
+    # W0.6: после загрузки/ребута консоли заблокированы (root-команда
+    # login, промпт login: ): принимается ТОЛЬКО пароль — одна строка без
+    # слова login ("login <pass>" = 2 токена => wrong parameter count).
+    # Если shell уже открыт, та же строка — просто неизвестная команда,
+    # без вреда.
+    out = con.send("admin")
     try:
         con.run("", timeout=3)
     except TimeoutError:
         ser.close()
-        pytest.skip(f"на {dev} нет промпта shell")
+        pytest.skip(f"на {dev} нет промпта shell (ответ на 'admin': "
+                    f"{out.strip()!r})")
     yield con
     ser.close()
 

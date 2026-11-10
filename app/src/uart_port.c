@@ -19,6 +19,8 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/ring_buffer.h>
 
+#include <stm32_ll_usart.h>
+
 #include "uart_port.h"
 
 LOG_MODULE_REGISTER(uart_port, LOG_LEVEL_INF);
@@ -37,6 +39,7 @@ LOG_MODULE_REGISTER(uart_port, LOG_LEVEL_INF);
 
 #define PORT_DEV(child)    DEVICE_DT_GET(DT_PHANDLE(child, uart)),
 #define PORT_HAS_DMA(child) DT_NODE_HAS_PROP(DT_PHANDLE(child, uart), dmas),
+#define PORT_REG(child)    DT_REG_ADDR(DT_PHANDLE(child, uart)),
 #define PORT_LABELS(child) DT_NODELABEL_STRING_ARRAY(DT_PHANDLE(child, uart)),
 
 static const struct device *const port_devs[] = {
@@ -45,6 +48,11 @@ static const struct device *const port_devs[] = {
 
 static const bool port_has_dma[] = {
 	DT_FOREACH_CHILD_STATUS_OKAY(PORTS_NODE, PORT_HAS_DMA)
+};
+
+/* Адреса регистров USART: нужны для break (LL), в UART API его нет */
+static const uintptr_t port_regs[] = {
+	DT_FOREACH_CHILD_STATUS_OKAY(PORTS_NODE, PORT_REG)
 };
 
 static const char *const port_labels[][4] = {
@@ -85,14 +93,18 @@ struct port {
 	void *cb_data;
 };
 
-static struct port ports[NPORTS];
+/* Кольца RX/TX (7 × 2 × 4 КБ) живут в DTCM (W0.5): ноль-вейт для CPU,
+ * секция .dtcm_bss обнуляется на старте. DMA-буферы не в DTCM. */
+static struct port ports[NPORTS] __dtcm_bss_section;
 
-#define CHECK_IDX(i, ret)                                  \
-	do {                                               \
-		if ((i) < 0 || (i) >= (int)NPORTS) {       \
-			return ret;                        \
-		}                                          \
-	} while (0)
+/* Порт по индексу или NULL, если индекс вне 0..NPORTS-1 */
+static struct port *get_port(int idx)
+{
+	if (idx < 0 || idx >= (int)NPORTS) {
+		return NULL;
+	}
+	return &ports[idx];
+}
 
 static  void notify(struct port *p)
 {
@@ -362,27 +374,40 @@ int uart_port_count(void)
 
 const char *uart_port_name(int idx)
 {
-	CHECK_IDX(idx, "?");
+	if (get_port(idx) == NULL) {
+		return "?";
+	}
 	return port_labels[idx][0] != NULL ? port_labels[idx][0] : port_devs[idx]->name;
 }
 
 bool uart_port_is_dma(int idx)
 {
-	CHECK_IDX(idx, false);
-	return ports[idx].dma;
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
+		return false;
+	}
+	return p->dma;
 }
 
 bool uart_port_is_open(int idx)
 {
-	CHECK_IDX(idx, false);
-	return ports[idx].open;
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
+		return false;
+	}
+	return p->open;
 }
 
 int uart_port_open(int idx, const struct line_cfg *cfg,
 		   uart_port_notify_t cb, void *user_data)
 {
-	CHECK_IDX(idx, -EINVAL);
-	struct port *p = &ports[idx];
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
+		return -EINVAL;
+	}
 	struct uart_config uc;
 	int err;
 
@@ -437,10 +462,11 @@ int uart_port_open(int idx, const struct line_cfg *cfg,
 
 void uart_port_close(int idx)
 {
-	if (idx < 0 || idx >= (int)NPORTS) {
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
 		return;
 	}
-	struct port *p = &ports[idx];
 
 	if (!p->open) {
 		return;
@@ -461,8 +487,11 @@ void uart_port_close(int idx)
 
 int uart_port_configure(int idx, const struct line_cfg *cfg)
 {
-	CHECK_IDX(idx, -EINVAL);
-	struct port *p = &ports[idx];
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
+		return -EINVAL;
+	}
 	struct uart_config uc;
 	int err = to_uart_config(cfg, &uc);
 
@@ -478,11 +507,6 @@ int uart_port_configure(int idx, const struct line_cfg *cfg)
 		return err;
 	}
 
-	/*
-	 * Открытый порт перенастраиваем просто: close -> open с новыми
-	 * параметрами. Данные в RX/TX-кольцах и недоотправленный DMA-кусок
-	 * при этом теряются, для смены параметров линии это допустимо.
-	 */
 	uart_port_notify_t cb = p->cb;
 	void *cb_data = p->cb_data;
 
@@ -497,15 +521,22 @@ int uart_port_configure(int idx, const struct line_cfg *cfg)
 
 int uart_port_get_cfg(int idx, struct line_cfg *cfg)
 {
-	CHECK_IDX(idx, -EINVAL);
-	*cfg = ports[idx].cfg;
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
+		return -EINVAL;
+	}
+	*cfg = p->cfg;
 	return 0;
 }
 
 size_t uart_port_write(int idx, const uint8_t *buf, size_t len)
 {
-	CHECK_IDX(idx, 0);
-	struct port *p = &ports[idx];
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
+		return 0;
+	}
 
 	if (!p->open || len == 0) {
 		return 0;
@@ -528,8 +559,11 @@ size_t uart_port_write(int idx, const uint8_t *buf, size_t len)
 
 size_t uart_port_read(int idx, uint8_t *buf, size_t len)
 {
-	CHECK_IDX(idx, 0);
-	struct port *p = &ports[idx];
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
+		return 0;
+	}
 	k_spinlock_key_t key = k_spin_lock(&p->lock);
 	uint32_t n = ring_buf_get(&p->rx_rb, buf, len);
 
@@ -539,8 +573,11 @@ size_t uart_port_read(int idx, uint8_t *buf, size_t len)
 
 size_t uart_port_rx_avail(int idx)
 {
-	CHECK_IDX(idx, 0);
-	struct port *p = &ports[idx];
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
+		return 0;
+	}
 	k_spinlock_key_t key = k_spin_lock(&p->lock);
 	uint32_t n = ring_buf_size_get(&p->rx_rb);
 
@@ -550,8 +587,11 @@ size_t uart_port_rx_avail(int idx)
 
 size_t uart_port_tx_space(int idx)
 {
-	CHECK_IDX(idx, 0);
-	struct port *p = &ports[idx];
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
+		return 0;
+	}
 	k_spinlock_key_t key = k_spin_lock(&p->lock);
 	uint32_t n = ring_buf_space_get(&p->tx_rb);
 
@@ -561,8 +601,11 @@ size_t uart_port_tx_space(int idx)
 
 bool uart_port_tx_idle(int idx)
 {
-	CHECK_IDX(idx, true);
-	struct port *p = &ports[idx];
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
+		return true;
+	}
 	k_spinlock_key_t key = k_spin_lock(&p->lock);
 	bool empty = ring_buf_is_empty(&p->tx_rb);
 
@@ -572,16 +615,28 @@ bool uart_port_tx_idle(int idx)
 
 int uart_port_set_break(int idx, bool on)
 {
-	ARG_UNUSED(on);
-	CHECK_IDX(idx, -EINVAL);
-	/* Этап 4: TX -> GPIO с уровнем 0 через pinctrl */
-	return -ENOTSUP;
+	if (get_port(idx) == NULL) {
+		return -EINVAL;
+	}
+
+	/*
+	 * Ограничение: аппаратный break STM32 (SBKRQ) длится ровно один кадр,
+	 * поэтому "break on" шлёт один короткий break, а "break off" ничего не
+	 * делает. Длинный break (TX -> GPIO с уровнем 0 через pinctrl) на будущее.
+	 */
+	if (on) {
+		LL_USART_RequestBreakSending((USART_TypeDef *)port_regs[idx]);
+	}
+	return 0;
 }
 
 uint8_t uart_port_line_state(int idx)
 {
-	CHECK_IDX(idx, 0);
-	struct port *p = &ports[idx];
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
+		return 0;
+	}
 	k_spinlock_key_t key = k_spin_lock(&p->lock);
 	uint8_t ls = p->line_state;
 
@@ -592,10 +647,11 @@ uint8_t uart_port_line_state(int idx)
 
 void uart_port_purge(int idx, bool rx, bool tx)
 {
-	if (idx < 0 || idx >= (int)NPORTS) {
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
 		return;
 	}
-	struct port *p = &ports[idx];
 	k_spinlock_key_t key = k_spin_lock(&p->lock);
 
 	if (rx) {
@@ -609,10 +665,11 @@ void uart_port_purge(int idx, bool rx, bool tx)
 
 void uart_port_stats(int idx, struct port_stats *out, bool reset)
 {
-	if (idx < 0 || idx >= (int)NPORTS) {
+	struct port *p = get_port(idx);
+
+	if (p == NULL) {
 		return;
 	}
-	struct port *p = &ports[idx];
 	k_spinlock_key_t key = k_spin_lock(&p->lock);
 
 	if (out != NULL) {

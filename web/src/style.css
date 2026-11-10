@@ -1,0 +1,14 @@
+/* Tailwind 4 + daisyUI 5. В сборку попадают только классы, которые есть в src/ */
+@import "tailwindcss" source(".");  /* только src/, не dist/ */
+@plugin "daisyui" {
+  themes: light --default, dark --prefersdark;
+}
+
+/* Цвета линий RX/TX и монитора, одинаковые в обеих темах */
+@theme {
+  --color-rx: #3b82f6;
+  --color-tx: #f0803c;
+  --color-rfc: #9b5de5;
+}
+
+body { font-variant-numeric: tabular-nums; background: var(--color-base-200) }
